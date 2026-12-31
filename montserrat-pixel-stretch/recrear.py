@@ -371,11 +371,16 @@ def fit_reference_sky(ref, by=20, bx=47):
     return coef, dict(bloques=len(Y), rms=round(float(np.sqrt((res ** 2).mean())), 2))
 
 
-def render_sky(coef, h, w, y_horizon):
+def render_sky(coef, h, w, y_horizon, lateral=False):
     """Todo el ancho de la referencia sobre todo el ancho de salida; filas 0..REF_HORIZON de la
-    referencia sobre las filas 0..y_horizon (el punto mas bajo de nuestro horizonte)."""
+    referencia sobre las filas 0..y_horizon (el punto mas bajo de nuestro horizonte).
+    Por defecto el cielo es uniforme de lado a lado: cada fila toma el azul medio de la
+    referencia a esa altura. Con lateral=True se conserva su degradado izquierda-derecha."""
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
-    return poly_terms(xx / (w - 1.0), np.minimum(yy / float(y_horizon), 1.0)) @ coef
+    sky = poly_terms(xx / (w - 1.0), np.minimum(yy / float(y_horizon), 1.0)) @ coef
+    if not lateral:
+        sky = np.broadcast_to(sky.mean(axis=1, keepdims=True), sky.shape).copy()
+    return sky
 
 
 # =============================================================================================
@@ -472,6 +477,8 @@ def main():
                     help='foto de referencia del cielo; si se da, se reajusta y se guarda --cielo')
     ap.add_argument('--cielo', default=os.path.join(here, 'cielo_referencia.json'),
                     help='coeficientes del cielo de referencia (se leen si no hay --ref)')
+    ap.add_argument('--cielo-lateral', action='store_true',
+                    help='conserva el degradado izquierda-derecha del cielo de referencia')
     ap.add_argument('--out', default=os.path.join(here, 'montserrat-cielo-limpio.png'))
     args = ap.parse_args()
     rng = np.random.default_rng(SEED)
@@ -498,7 +505,7 @@ def main():
     else:
         with open(args.cielo) as f:
             coef = np.array(json.load(f)['coef'], dtype=np.float64)
-    sky = render_sky(coef, h, w, int(first_land.max()))
+    sky = render_sky(coef, h, w, int(first_land.max()), lateral=args.cielo_lateral)
     grain = rng.random((h, w, 1)) - rng.random((h, w, 1))
 
     # composicion: alfa*roca_descontaminada + (1-alfa)*cielo_nuevo; tierra opaca = fuente
